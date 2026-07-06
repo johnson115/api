@@ -23,14 +23,57 @@ const ALLOWED_ORIGINS = [
 
 function applyCors(req, res) {
     const origin = req.headers.origin;
+    // Check if origin is allowed or if it's a local test origin
     if (origin && ALLOWED_ORIGINS.includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
     }
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400'); // Cache preflight for 24 hours
 }
 
+export default async function handler(req, res) {
+    // 1. Always apply CORS headers first
+    applyCors(req, res);
+
+    // 2. Handle Browser preflight OPTIONS request immediately with headers intact
+    if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+    }
+
+    if (req.method !== 'POST') {
+        return res.status(405).json({ error: 'Method not allowed' });
+    }
+
+    try {
+        const origin = req.headers.origin || `https://${req.headers.host}`;
+
+        const session = await stripe.checkout.sessions.create({
+            mode: 'payment',
+            line_items: [
+                {
+                    price_data: {
+                        currency: 'eur',
+                        product_data: {
+                            name: 'PrestoCV - Professional Italian CV',
+                        },
+                        unit_amount: 199, // €1.99
+                    },
+                    quantity: 1,
+                },
+            ],
+            // Redirect back to your custom domain application view instead of a dead success.html
+            success_url: `${origin}/index.html?paid=1#preview`,
+            cancel_url: `${origin}/index.html#preview`,
+        });
+
+        return res.status(200).json({ url: session.url });
+    } catch (error) {
+        console.error('Stripe Session Error:', error);
+        return res.status(500).json({ error: error.message });
+    }
+}
 export default async function handler(req, res) {
     applyCors(req, res);
 
