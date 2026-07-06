@@ -9,7 +9,7 @@
 
 import Stripe from 'stripe';
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || '');
 
 // The frontend lives on a different origin than this API, so we must send
 // CORS headers or the browser will block the request. Add every origin your
@@ -23,27 +23,36 @@ const ALLOWED_ORIGINS = [
 
 function applyCors(req, res) {
     const origin = req.headers.origin;
-    // Check if origin is allowed or if it's a local test origin
     if (origin && ALLOWED_ORIGINS.includes(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
+    } else {
+        // Fallback for local development environments if origin header is missing
+        res.setHeader('Access-Control-Allow-Origin', '*');
     }
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Max-Age', '86400'); // Cache preflight for 24 hours
+    res.setHeader('Access-Control-Max-Age', '86400');
 }
 
 export default async function handler(req, res) {
     // 1. Always apply CORS headers first
     applyCors(req, res);
 
-    // 2. Handle Browser preflight OPTIONS request immediately with headers intact
+    // 2. Handle Browser preflight OPTIONS request immediately
     if (req.method === 'OPTIONS') {
         return res.status(204).end();
     }
 
+    // 3. Reject anything that isn't a POST request cleanly
     if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
+        return res.status(405).json({ error: 'Method Not Allowed. Please use a POST request from the application.' });
+    }
+
+    // 4. Validate Stripe Key exists
+    if (!process.env.STRIPE_SECRET_KEY) {
+        console.error("Missing STRIPE_SECRET_KEY environment variable.");
+        return res.status(500).json({ error: 'Stripe API key is not configured on the server.' });
     }
 
     try {
@@ -72,45 +81,5 @@ export default async function handler(req, res) {
     } catch (error) {
         console.error('Stripe Session Error:', error);
         return res.status(500).json({ error: error.message });
-    }
-}
-export default async function handler(req, res) {
-    applyCors(req, res);
-
-    // Browser preflight request
-    if (req.method === 'OPTIONS') {
-        return res.status(204).end();
-    }
-
-    if (req.method !== 'POST') {
-        return res.status(405).json({ error: 'Method not allowed' });
-    }
-
-    try {
-        // Where to send the user back after payment. Prefer the caller's origin
-        // (the frontend), falling back to this API's own host.
-        const origin = req.headers.origin || `https://${req.headers.host}`;
-
-        const session = await stripe.checkout.sessions.create({
-            mode: 'payment',
-            line_items: [
-                {
-                    price_data: {
-                        currency: 'eur',
-                        product_data: {
-                            name: 'PrestoCV - Professional Italian CV',
-                        },
-                        unit_amount: 199, // €1.99 in cents -> change to your price
-                    },
-                    quantity: 1,
-                },
-            ],
-            success_url: `${origin}/success.html?paid=1`,
-            cancel_url: `${origin}/cancel.html`,
-        });
-
-        return res.status(200).json({ url: session.url });
-    } catch (err) {
-        return res.status(500).json({ error: err.message });
     }
 }

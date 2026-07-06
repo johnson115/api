@@ -1,0 +1,18 @@
+{
+  "builds": [
+    {
+      "src": "*.js",
+      "use": "@vercel/node"
+    }
+  ],
+  "routes": [
+    {
+      "src": "/create-checkout-session",
+      "dest": "/create-checkout-session.js"
+    },
+    {
+      "src": "/improve-experience",
+      "dest": "/improve-experience.js"
+    }
+  ]
+}
