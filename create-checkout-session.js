@@ -11,12 +11,41 @@ import Stripe from 'stripe';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
+// The frontend lives on a different origin than this API, so we must send
+// CORS headers or the browser will block the request. Add every origin your
+// frontend is served from (local dev + production domain).
+const ALLOWED_ORIGINS = [
+    'http://127.0.0.1:5500',
+    'http://localhost:5500',
+    'https://cvpresto.amennoomen.com',
+    'https://www.cvpresto.amennoomen.com',
+];
+
+function applyCors(req, res) {
+    const origin = req.headers.origin;
+    if (origin && ALLOWED_ORIGINS.includes(origin)) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+
 export default async function handler(req, res) {
+    applyCors(req, res);
+
+    // Browser preflight request
+    if (req.method === 'OPTIONS') {
+        return res.status(204).end();
+    }
+
     if (req.method !== 'POST') {
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
     try {
+        // Where to send the user back after payment. Prefer the caller's origin
+        // (the frontend), falling back to this API's own host.
         const origin = req.headers.origin || `https://${req.headers.host}`;
 
         const session = await stripe.checkout.sessions.create({
